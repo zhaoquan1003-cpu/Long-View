@@ -10,6 +10,7 @@ x-database: &database
 services:
   postgres:
     image: postgres:16-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_USER: buffett
       POSTGRES_DB: buffett
@@ -26,6 +27,7 @@ services:
 
   redis:
     image: redis:7-alpine
+    restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
     ports:
       - "127.0.0.1:${REDIS_PORT:-6379}:6379"
@@ -51,6 +53,7 @@ services:
 
   web:
     <<: *server
+    restart: unless-stopped
     environment:
       <<: *database
       REDIS_URL: redis://redis:6379
@@ -68,7 +71,7 @@ services:
   worker:
     <<: *server
     command: ["npm", "run", "worker"]
-    restart: on-failure
+    restart: unless-stopped
     environment:
       <<: *database
       REDIS_URL: redis://redis:6379
