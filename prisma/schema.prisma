@@ -27,16 +27,17 @@ enum GenerationStatus {
 }
 
 model User {
-  id            String         @id @default(cuid())
-  email         String         @unique
-  passwordHash  String
-  role          Role           @default(USER)
-  createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
-  sessions      Session[]
-  conversations Conversation[]
-  generations   Generation[]
-  usage         DailyUsage[]
+  id                String         @id @default(cuid())
+  email             String         @unique
+  passwordHash      String
+  role              Role           @default(USER)
+  dailyMessageLimit Int?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+  sessions          Session[]
+  conversations     Conversation[]
+  generations       Generation[]
+  usage             DailyUsage[]
 }
 
 model Session {
@@ -80,24 +81,24 @@ model Message {
 }
 
 model Generation {
-  id             String           @id @default(cuid())
-  queueSequence  BigInt           @unique @default(autoincrement())
-  status         GenerationStatus @default(QUEUED)
-  model          String
-  idempotencyKey String
-  error          String?
-  queuedAt       DateTime         @default(now())
-  startedAt      DateTime?
+  id                String           @id @default(cuid())
+  queueSequence     BigInt           @unique @default(autoincrement())
+  status            GenerationStatus @default(QUEUED)
+  model             String
+  idempotencyKey    String
+  error             String?
+  queuedAt          DateTime         @default(now())
+  startedAt         DateTime?
   cancelRequestedAt DateTime?
-  finishedAt     DateTime?
-  userId         String
-  conversationId String
-  userMessageId  String           @unique
-  assistantId    String           @unique
-  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  conversation   Conversation     @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  userMessage    Message          @relation("UserMessage", fields: [userMessageId], references: [id], onDelete: Cascade)
-  assistant      Message          @relation("AssistantMessage", fields: [assistantId], references: [id], onDelete: Cascade)
+  finishedAt        DateTime?
+  userId            String
+  conversationId    String
+  userMessageId     String           @unique
+  assistantId       String           @unique
+  user              User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conversation      Conversation     @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  userMessage       Message          @relation("UserMessage", fields: [userMessageId], references: [id], onDelete: Cascade)
+  assistant         Message          @relation("AssistantMessage", fields: [assistantId], references: [id], onDelete: Cascade)
 
   @@unique([userId, idempotencyKey])
   @@index([userId, status])

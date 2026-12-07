@@ -40,7 +40,8 @@ async function suite(site, model) {
     return false;
   });
   const stop = (person, job) => api(`/api/generations/${job.generationId}`, { ...person, method: 'DELETE' });
-  const usage = async (person) => (await api('/api/usage', person)).data.used;
+  const usageInfo = async (person) => (await api('/api/usage', person)).data;
+  const usage = async (person) => (await usageInfo(person)).used;
   const history = async (person) => (await api('/api/conversations', person)).data;
   const settings = async (limit, models = ['auto', 'test-text']) => api('/api/admin/settings', { ...admin, method: 'PUT', body: { models, dailyMessageLimit: limit } });
 
@@ -141,6 +142,30 @@ async function suite(site, model) {
   console.log('PASS interrupted upstream stream continues transparently with one quota charge');
   console.log('PASS quota at dispatch, selectable models, sanitized upstream errors, persisted history and 20-message context');
 
+  const ninth = await register('quota-tester@qa.example');
+  ninth.conversation = (await api('/api/conversations', { ...ninth, method: 'POST', body: { model: 'test-text' }, status: 201 })).data.conversation.id;
+  await api('/api/admin/users', { ...first, status: 403 });
+  const usersBefore = (await api('/api/admin/users', admin)).data;
+  assert.equal(usersBefore.defaultDailyLimit, 20);
+  assert.ok(usersBefore.users.some((user) => user.email === ninth.email && user.effectiveDailyLimit === 20));
+  await api(`/api/admin/users/${ninth.id ?? usersBefore.users.find((user) => user.email === ninth.email).id}`, { ...admin, method: 'PATCH', body: { dailyMessageLimit: 1 } });
+  assert.equal((await usageInfo(ninth)).limit, 1);
+  await finished(ninth, await send(ninth, 'quota-one'), 'COMPLETED');
+  await finished(ninth, await send(ninth, 'quota-two'), 'QUOTA_EXCEEDED');
+  assert.equal(await usage(ninth), 1);
+  const userRecord = (await api('/api/admin/users', admin)).data.users.find((user) => user.email === ninth.email);
+  assert.equal(userRecord.dailyMessageLimit, 1);
+  assert.equal(userRecord.used, 1);
+  const reset = await api(`/api/admin/users/${userRecord.id}/reset-password`, { ...admin, method: 'POST' });
+  assert.ok(reset.data.temporaryPassword.length >= 10);
+  await api('/api/conversations', { ...ninth, status: 401 });
+  const relogin = await api('/api/auth/login', { method: 'POST', body: { email: ninth.email, password: reset.data.temporaryPassword }, status: 200 });
+  ninth.cookie = relogin.cookie;
+  await api('/api/conversations', ninth);
+  await api(`/api/admin/users/${userRecord.id}`, { ...admin, method: 'PATCH', body: { dailyMessageLimit: null } });
+  assert.equal((await usageInfo(ninth)).limit, 20);
+  console.log('PASS admin user list, per-user quota enforcement, password reset and session revocation');
+
   const browser = await chromium.launch({ headless: true });
   try {
     const page = await browser.newPage();
@@ -175,6 +200,29 @@ async function suite(site, model) {
     assert.deepEqual(errors, []);
     assert.equal(model.find('hold-browser').body.model, 'test-text');
     console.log('PASS Playwright registration, model selection, streaming reply, resume after reload and persisted response');
+
+    const adminPage = await browser.newPage();
+    await adminPage.goto(`${baseUrl}/login`, { waitUntil: 'domcontentloaded' });
+    await adminPage.getByLabel('邮箱地址').fill(adminEmail);
+    await adminPage.getByLabel('密码', { exact: true }).fill(pass);
+    await adminPage.getByRole('button', { name: '登录', exact: true }).click();
+    await adminPage.waitForURL('**/chat');
+    await adminPage.getByRole('button', { name: '管理后台' }).click();
+    await expect(adminPage.getByText('已注册用户', { exact: true })).toBeVisible();
+    await expect(adminPage.getByText(ninth.email, { exact: false })).toBeVisible();
+    await adminPage.getByLabel('搜索已注册用户').fill(ninth.email);
+    await expect(adminPage.getByText(ninth.email, { exact: false })).toBeVisible();
+    const ninthRow = adminPage.locator('.admin-user-row').filter({ hasText: ninth.email });
+    await ninthRow.getByLabel(`${ninth.email} 每日额度`).fill('5');
+    await ninthRow.getByRole('button', { name: '保存额度' }).click();
+    await expect(adminPage.getByText(`已更新 ${ninth.email} 的每日额度。`)).toBeVisible();
+    assert.equal((await api('/api/admin/users', admin)).data.users.find((user) => user.email === ninth.email).dailyMessageLimit, 5);
+    adminPage.once('dialog', (dialog) => void dialog.accept());
+    await ninthRow.getByRole('button', { name: '重置密码' }).click();
+    await expect(adminPage.getByLabel('临时密码')).toBeVisible();
+    assert.match(await adminPage.getByLabel('临时密码').inputValue(), /^Lv-/);
+    await adminPage.getByRole('button', { name: '关闭管理后台' }).click();
+    console.log('PASS Playwright admin user directory and search');
   } finally { await browser.close(); }
 
   const beforeRecovery = await usage(sixth);

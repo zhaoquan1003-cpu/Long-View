@@ -9,7 +9,7 @@ export async function GET() {
   if (!user) return jsonError("请先登录。", 401);
   const [usage, limit] = await Promise.all([
     prisma.dailyUsage.findUnique({ where: { userId_dateKey: { userId: user.id, dateKey: shanghaiDateKey() } } }),
-    getDailyLimit(),
+    getDailyLimit(prisma, user.id),
   ]);
   return NextResponse.json({ used: usage?.count ?? 0, limit, date: shanghaiDateKey() });
 }

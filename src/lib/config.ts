@@ -8,7 +8,11 @@ export async function getAvailableModels(db: Pick<Prisma.TransactionClient, "mod
   return rows.map((row) => row.modelId);
 }
 
-export async function getDailyLimit(db: Pick<Prisma.TransactionClient, "appSetting"> = prisma) {
+export async function getDailyLimit(db: Pick<Prisma.TransactionClient, "appSetting" | "user"> = prisma, userId?: string) {
+  if (userId) {
+    const user = await db.user.findUnique({ where: { id: userId }, select: { dailyMessageLimit: true } });
+    if (user?.dailyMessageLimit !== null && user?.dailyMessageLimit !== undefined) return user.dailyMessageLimit;
+  }
   const setting = await db.appSetting.findUnique({ where: { key: "dailyMessageLimit" } });
   const limit = Number(setting?.value ?? process.env.DAILY_MESSAGE_LIMIT ?? 20);
   return Number.isSafeInteger(limit) && limit >= 0 ? limit : 20;

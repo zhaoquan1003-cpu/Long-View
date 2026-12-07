@@ -38,7 +38,7 @@ async function admit(id: string) {
     }
     const key = { userId: job.userId, dateKey: shanghaiDateKey(now) };
     const usage = await tx.dailyUsage.findUnique({ where: { userId_dateKey: key }, select: { count: true } });
-    if ((usage?.count ?? 0) >= await getDailyLimit(tx)) {
+    if ((usage?.count ?? 0) >= await getDailyLimit(tx, job.userId)) {
       await tx.generation.update({ where: { id }, data: { status: "QUOTA_EXCEEDED", finishedAt: now, error: "今日消息额度已用完。" } });
       return { kind: "skip" } as const;
     }
