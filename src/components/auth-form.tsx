@@ -3,6 +3,7 @@
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Eye, EyeOff, LockKeyhole, Mail } from "lucide-react";
+import { ApiError, readableError, requestJson } from "./chat-session";
 
 export function AuthForm({ mode }: { mode: "login" | "register" }) {
   const router = useRouter();
@@ -18,17 +19,17 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
     setError("");
     setBusy(true);
     try {
-      const response = await fetch(`/api/auth/${isRegister ? "register" : "login"}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password: password }),
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error ?? "暂时无法登录。");
+      const credentials = { email, password };
+      try {
+        await requestJson(`/api/auth/${isRegister ? "register" : "login"}`, "POST", credentials, true);
+      } catch (reason) {
+        if (!isRegister || !(reason instanceof ApiError) || reason.status !== 409) throw reason;
+        await requestJson("/api/auth/login", "POST", credentials, true);
+      }
       router.push("/chat");
       router.refresh();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "请检查网络后重试。");
+      setError(readableError(caught));
     } finally {
       setBusy(false);
     }

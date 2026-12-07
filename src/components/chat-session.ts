@@ -24,15 +24,40 @@ export class ApiError extends Error {
   constructor(message: string, public readonly status: number) { super(message); }
 }
 
-export async function requestJson<T>(path: string, method = "GET", body?: unknown): Promise<T> {
-  const response = await fetch(path, {
-    method, cache: "no-store", credentials: "same-origin",
-    ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
-  });
-  if (response.status === 401) window.location.replace("/login");
-  const data = await response.json().catch(() => null);
-  if (!response.ok) throw new ApiError(data?.error ?? "请求未完成，请稍后重试。", response.status);
-  return data as T;
+export async function requestJson<T>(path: string, method = "GET", body?: unknown, retry = method === "GET"): Promise<T> {
+  const attempts = retry ? 3 : 1;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    let response: Response;
+    try {
+      response = await fetch(path, {
+        method, cache: "no-store", credentials: "same-origin",
+        ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+      });
+    } catch {
+      if (attempt + 1 < attempts) {
+        await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
+        continue;
+      }
+      throw new ApiError("连接失败，请检查网络后再试。", 0);
+    }
+    if (response.status === 401) window.location.replace("/login");
+    const text = await response.text().catch(() => "");
+    let data: { error?: string } | null = null;
+    let invalidJson = false;
+    if (text) {
+      try { data = JSON.parse(text); }
+      catch { invalidJson = true; }
+    }
+    const transient = !text || invalidJson || response.status === 502 || response.status === 503 || response.status === 504;
+    if (transient && attempt + 1 < attempts) {
+      await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
+      continue;
+    }
+    if (!response.ok) throw new ApiError(data?.error ?? "请求未完成，请稍后重试。", response.status);
+    if (transient || !data) throw new ApiError("服务器连接中断，请稍后重试。", 502);
+    return data as T;
+  }
+  throw new ApiError("连接失败，请检查网络后再试。", 0);
 }
 
 export function readableError(reason: unknown) {
@@ -206,7 +231,7 @@ export function useChatSession(userId: string) {
       const old = retry.current;
       const key = old && old.conversationId === item.id && old.content === content && old.model === model ? old.key : randomId();
       retry.current = { conversationId: item.id, content, model, key };
-      const result = await requestJson<Receipt>(`/api/conversations/${item.id}/messages`, "POST", { content, model, idempotencyKey: key });
+      const result = await requestJson<Receipt>(`/api/conversations/${item.id}/messages`, "POST", { content, model, idempotencyKey: key }, true);
       retry.current = null;
       version.current++;
       setDrafts((previous) => ({ ...previous, [item.id]: "", [selectedId]: "" }));
