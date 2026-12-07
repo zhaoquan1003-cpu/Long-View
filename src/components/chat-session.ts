@@ -83,7 +83,7 @@ const terminalTypes: Record<string, GenerationStatus | undefined> = {
   completed: "COMPLETED", cancelled: "CANCELLED", failed: "FAILED", expired: "EXPIRED", quota_exceeded: "QUOTA_EXCEEDED",
 };
 
-export function useChatSession(userId: string) {
+export function useChatSession(userId: string, initialConversationId?: string) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [active, setActive] = useState<ActiveGeneration | null>(null);
   const [live, setLive] = useState<LiveReply | null>(null);
@@ -123,13 +123,13 @@ export function useChatSession(userId: string) {
       }));
       setActive(data.activeGeneration);
       const stored = readSelection(selectionKey);
-      setSelectedId((current) => data.conversations.find((item) => item.id === current || (!current && item.id === stored))?.id
+      setSelectedId((current) => data.conversations.find((item) => item.id === current || (!current && (item.id === initialConversationId || item.id === stored)))?.id
         ?? data.activeGeneration?.conversationId ?? data.conversations[0]?.id ?? "");
       setReady(true);
     } catch (reason) {
       if (version.current === serial) setError(readableError(reason));
     }
-  }, [selectionKey]);
+  }, [initialConversationId, selectionKey]);
 
   const refreshUsage = useCallback(async () => {
     try { setUsage(await requestJson("/api/usage")); } catch (reason) { setError(readableError(reason)); }

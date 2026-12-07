@@ -1,4 +1,5 @@
 import { DelayedError, type Job } from "bullmq";
+import { buildStockCompactRequest, renderStockReport, type StockAnalysisContext } from "@/lib/analysis";
 import { getDailyLimit } from "@/lib/config";
 import { lockGeneration } from "@/lib/generations";
 import { BUFFETT_SYSTEM_PROMPT } from "@/lib/prompt";
@@ -21,6 +22,7 @@ async function admit(id: string) {
     if (!row || row.status !== "QUEUED") return { kind: "skip" } as const;
     const job = await tx.generation.findUniqueOrThrow({ where: { id }, select: {
       model: true, userId: true, conversationId: true, assistantId: true, queueSequence: true, queuedAt: true, userMessage: { select: { sequence: true } },
+      conversation: { select: { kind: true, analysis: true } },
     } });
     const now = new Date();
     if (now.getTime() - job.queuedAt.getTime() >= queueTtlMilliseconds()) {
@@ -46,7 +48,7 @@ async function admit(id: string) {
     const input = history.reverse().map((message): ConversationTurn => ({ role: message.role === "USER" ? "user" : "assistant", content: message.content }));
     await tx.dailyUsage.upsert({ where: { userId_dateKey: key }, create: { ...key, count: 1 }, update: { count: { increment: 1 } } });
     await tx.generation.update({ where: { id }, data: { status: "RUNNING", startedAt: now } });
-    return { kind: "start", input, model: job.model, assistantId: job.assistantId } as const;
+    return { kind: "start", input, model: job.model, assistantId: job.assistantId, conversationKind: job.conversation.kind, analysis: job.conversation.analysis } as const;
   });
 }
 
@@ -80,10 +82,11 @@ export async function generate(job: Job<GenerationJob>, token: string | undefine
   const controller = new AbortController();
   const timeout = AbortSignal.timeout(requestTimeout);
   const signal = AbortSignal.any([controller.signal, timeout, shutdown]);
-  const { model, assistantId, input } = admission;
+  const { model, assistantId, input, conversationKind, analysis } = admission;
   let answer = "";
   let error: string | null = null;
-  let turns = input;
+  let stockReportContext: StockAnalysisContext | null = null;
+  let stockFirstMessage = false;
   let checking = false;
   const stopPoll = setInterval(async () => {
     if (checking || signal.aborted) return;
@@ -95,8 +98,20 @@ export async function generate(job: Job<GenerationJob>, token: string | undefine
     finally { checking = false; }
   }, 200);
   try {
+    let instructions = BUFFETT_SYSTEM_PROMPT;
+    let modelInput = input;
+    if (conversationKind === "stock" && analysis) {
+      stockReportContext = analysis as unknown as StockAnalysisContext;
+      stockFirstMessage = !input.some((turn) => turn.role === "assistant");
+      if (stockFirstMessage) {
+        const request = buildStockCompactRequest(stockReportContext);
+        instructions = request.system;
+        modelInput = [{ role: "user", content: request.userContent }];
+      }
+    }
+    let turns = modelInput;
     for (let attempt = 0; attempt <= maximumContinuations; attempt++) {
-      const request = buildCompletionRequest({ apiMode: process.env.OPENAI_API_MODE, baseUrl: process.env.OPENAI_BASE_URL, model, instructions: BUFFETT_SYSTEM_PROMPT, input: turns });
+      const request = buildCompletionRequest({ apiMode: process.env.OPENAI_API_MODE, baseUrl: process.env.OPENAI_BASE_URL, model, instructions, input: turns });
       const response = await fetch(request.url, {
         method: "POST", redirect: "error", signal,
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${process.env.OPENAI_API_KEY}` },
@@ -107,7 +122,7 @@ export async function generate(job: Job<GenerationJob>, token: string | undefine
         for await (const text of readCompletion(response, request.mode)) {
           answer += text;
           if (answer.length > 256_000) throw new CompletionError("回复超过长度限制，已保留生成的文字。");
-          if (Date.now() - lastSaved >= 120) {
+          if (!stockFirstMessage && Date.now() - lastSaved >= 120) {
             await prisma.message.updateMany({ where: { id: assistantId, assistantGeneration: { status: "RUNNING" } }, data: { content: answer } });
             lastSaved = Date.now();
           }
@@ -115,7 +130,7 @@ export async function generate(job: Job<GenerationJob>, token: string | undefine
         break;
       } catch (caught) {
         if (caught instanceof CompletionError && caught.retryable && answer.trim() && attempt < maximumContinuations && !signal.aborted) {
-          turns = [...input, { role: "assistant", content: answer }, { role: "user", content: continuationPrompt }];
+          turns = [...modelInput, { role: "assistant", content: answer }, { role: "user", content: continuationPrompt }];
           continue;
         }
         throw caught;
@@ -126,6 +141,9 @@ export async function generate(job: Job<GenerationJob>, token: string | undefine
   } finally {
     clearInterval(stopPoll);
     controller.abort();
+  }
+  if (stockFirstMessage && stockReportContext) {
+    answer = renderStockReport(stockReportContext, answer);
   }
   await finalize(id, assistantId, answer, error);
 }

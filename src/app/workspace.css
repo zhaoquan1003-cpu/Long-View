@@ -5,6 +5,8 @@
 .workspace .message-copy, .workspace .user-message-card { overflow-wrap: anywhere; }
 .speaker-line small { color: var(--muted-dark); font-size: 11px; }
 .profile-info, .breadcrumb, .conversation-button { min-width: 0; }
+.analysis-entry { margin-top: 7px; color: #496b54; }
+.analysis-entry:hover { background: #e4ece4; }
 .breadcrumb { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .prompt-card span:first-child { flex: 1; }
 .model-control select { font-size: 13px; }
