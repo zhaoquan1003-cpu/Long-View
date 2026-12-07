@@ -43,6 +43,17 @@ function readSelection(key: string) {
   try { return sessionStorage.getItem(key); } catch { return null; }
 }
 
+export function randomId() {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const bytes = new Uint8Array(16);
+  if (typeof crypto.getRandomValues === "function") crypto.getRandomValues(bytes);
+  else for (let index = 0; index < bytes.length; index++) bytes[index] = Math.floor(Math.random() * 256);
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 const terminalTypes: Record<string, GenerationStatus | undefined> = {
   completed: "COMPLETED", cancelled: "CANCELLED", failed: "FAILED", expired: "EXPIRED", quota_exceeded: "QUOTA_EXCEEDED",
 };
@@ -70,7 +81,7 @@ export function useChatSession(userId: string) {
   const model = catalog.models.includes(preferred) ? preferred : (catalog.models.includes(catalog.defaultModel) ? catalog.defaultModel : catalog.models[0] ?? "");
 
   const announce = useCallback(() => {
-    try { localStorage.setItem(changedKey, crypto.randomUUID()); } catch { /* storage may be disabled */ }
+    try { localStorage.setItem(changedKey, randomId()); } catch { /* storage may be disabled */ }
   }, [changedKey]);
 
   const refreshHistory = useCallback(async () => {
@@ -193,7 +204,7 @@ export function useChatSession(userId: string) {
       const item = conversation ?? await createConversation(model);
       setDrafts((previous) => ({ ...previous, [item.id]: raw }));
       const old = retry.current;
-      const key = old && old.conversationId === item.id && old.content === content && old.model === model ? old.key : crypto.randomUUID();
+      const key = old && old.conversationId === item.id && old.content === content && old.model === model ? old.key : randomId();
       retry.current = { conversationId: item.id, content, model, key };
       const result = await requestJson<Receipt>(`/api/conversations/${item.id}/messages`, "POST", { content, model, idempotencyKey: key });
       retry.current = null;

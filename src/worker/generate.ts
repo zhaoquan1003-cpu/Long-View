@@ -8,8 +8,10 @@ import { queueTtlMilliseconds, shanghaiDateKey } from "@/lib/time";
 import { CompletionError, readCompletion } from "./completion";
 import { buildCompletionRequest, type ConversationTurn } from "./provider";
 
-const timeoutSeconds = Number(process.env.MODEL_TIMEOUT_SECONDS ?? 180);
-const requestTimeout = Number.isFinite(timeoutSeconds) && timeoutSeconds > 0 ? timeoutSeconds * 1000 : 180_000;
+const timeoutSeconds = Number(process.env.MODEL_TIMEOUT_SECONDS ?? 300);
+const requestTimeout = Number.isFinite(timeoutSeconds) && timeoutSeconds > 0 ? timeoutSeconds * 1000 : 300_000;
+const continuationPrompt = "你上一条回答因连接中断没有写完。请紧接着已有内容的最后一个字继续，补完剩余部分。只输出续写内容，不要重复已经写过的文字，也不要重新开头。";
+const maximumContinuations = 2;
 const interrupted = "生成任务中断，请重新发送。";
 
 async function admit(id: string) {
@@ -81,6 +83,7 @@ export async function generate(job: Job<GenerationJob>, token: string | undefine
   const { model, assistantId, input } = admission;
   let answer = "";
   let error: string | null = null;
+  let turns = input;
   let checking = false;
   const stopPoll = setInterval(async () => {
     if (checking || signal.aborted) return;
@@ -92,19 +95,30 @@ export async function generate(job: Job<GenerationJob>, token: string | undefine
     finally { checking = false; }
   }, 200);
   try {
-    const request = buildCompletionRequest({ apiMode: process.env.OPENAI_API_MODE, baseUrl: process.env.OPENAI_BASE_URL, model, instructions: BUFFETT_SYSTEM_PROMPT, input });
-    const response = await fetch(request.url, {
-      method: "POST", redirect: "error", signal,
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${process.env.OPENAI_API_KEY}` },
-      body: JSON.stringify(request.body),
-    });
-    let lastSaved = 0;
-    for await (const text of readCompletion(response, request.mode)) {
-      answer += text;
-      if (answer.length > 256_000) throw new CompletionError("回复超过长度限制，已保留生成的文字。");
-      if (Date.now() - lastSaved >= 120) {
-        await prisma.message.updateMany({ where: { id: assistantId, assistantGeneration: { status: "RUNNING" } }, data: { content: answer } });
-        lastSaved = Date.now();
+    for (let attempt = 0; attempt <= maximumContinuations; attempt++) {
+      const request = buildCompletionRequest({ apiMode: process.env.OPENAI_API_MODE, baseUrl: process.env.OPENAI_BASE_URL, model, instructions: BUFFETT_SYSTEM_PROMPT, input: turns });
+      const response = await fetch(request.url, {
+        method: "POST", redirect: "error", signal,
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${process.env.OPENAI_API_KEY}` },
+        body: JSON.stringify(request.body),
+      });
+      let lastSaved = 0;
+      try {
+        for await (const text of readCompletion(response, request.mode)) {
+          answer += text;
+          if (answer.length > 256_000) throw new CompletionError("回复超过长度限制，已保留生成的文字。");
+          if (Date.now() - lastSaved >= 120) {
+            await prisma.message.updateMany({ where: { id: assistantId, assistantGeneration: { status: "RUNNING" } }, data: { content: answer } });
+            lastSaved = Date.now();
+          }
+        }
+        break;
+      } catch (caught) {
+        if (caught instanceof CompletionError && caught.retryable && answer.trim() && attempt < maximumContinuations && !signal.aborted) {
+          turns = [...input, { role: "assistant", content: answer }, { role: "user", content: continuationPrompt }];
+          continue;
+        }
+        throw caught;
       }
     }
   } catch (caught) {

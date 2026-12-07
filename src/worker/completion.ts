@@ -1,6 +1,10 @@
 import type { CompletionMode } from "./provider";
 
-export class CompletionError extends Error {}
+export class CompletionError extends Error {
+  constructor(message: string, readonly retryable = false) {
+    super(message);
+  }
+}
 
 const emptyReply = "模型服务没有返回文字回复。";
 const invalidReply = "模型服务返回了无效的回复。";
@@ -64,7 +68,7 @@ async function* readEvents(body: ReadableStream<Uint8Array>, mode: CompletionMod
       if (chunk.done) return;
     }
   } catch {
-    throw new CompletionError(earlyEnd);
+    throw new CompletionError(earlyEnd, true);
   } finally {
     await reader.cancel().catch(() => {});
     reader.releaseLock();
@@ -125,7 +129,7 @@ async function* readResponsesStream(body: ReadableStream<Uint8Array>) {
       if (delta) yield delta;
     }
   }
-  throw new CompletionError(earlyEnd);
+  throw new CompletionError(earlyEnd, true);
 }
 
 export async function* readCompletion(response: Response, mode: CompletionMode = "chat_completions"): AsyncGenerator<string> {
@@ -165,5 +169,5 @@ export async function* readCompletion(response: Response, mode: CompletionMode =
     }
     if (choice.finish_reason) finished = true;
   }
-  if (!finished || !receivedText) throw new CompletionError(earlyEnd);
+  if (!finished || !receivedText) throw new CompletionError(earlyEnd, receivedText);
 }

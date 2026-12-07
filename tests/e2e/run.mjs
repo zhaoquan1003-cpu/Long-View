@@ -129,6 +129,16 @@ async function suite(site, model) {
   assert.equal(turns.at(-1).content, 'context-11');
   assert.ok(!turns.some((entry) => entry.content === 'context-1'));
   assert.equal((await history(eighth)).conversations[0].messages.length, 22);
+  const usageBeforeContinuation = await usage(eighth);
+  const continuation = await finished(eighth, await send(eighth, 'truncate-then-continue'), 'COMPLETED');
+  assert.match(continuation.content, /这是被截断的前半段。/);
+  assert.match(continuation.content, /这里是自动续写的后半段。/);
+  assert.equal(model.calls.filter((call) => {
+    const turns = model.mode === 'responses' ? call.body.input : call.body.messages;
+    return call.question === 'truncate-then-continue' || turns?.some((turn) => turn.role === 'assistant' && turn.content.includes('这是被截断的前半段。'));
+  }).length, 2);
+  assert.equal(await usage(eighth), usageBeforeContinuation + 1);
+  console.log('PASS interrupted upstream stream continues transparently with one quota charge');
   console.log('PASS quota at dispatch, selectable models, sanitized upstream errors, persisted history and 20-message context');
 
   const browser = await chromium.launch({ headless: true });
