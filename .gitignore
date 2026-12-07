@@ -1,0 +1,14 @@
+node_modules/
+.next/
+out/
+coverage/
+*.log
+.env
+.env.*
+!.env.example
+test-results/
+playwright-report/
+.local/
+prisma/*.db
+prisma/*.db-journal
+tsconfig.tsbuildinfo

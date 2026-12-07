@@ -1,0 +1,151 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  USER
+  ADMIN
+}
+
+enum MessageRole {
+  USER
+  ASSISTANT
+}
+
+enum GenerationStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+  CANCELLED
+  EXPIRED
+  QUOTA_EXCEEDED
+}
+
+model User {
+  id            String         @id @default(cuid())
+  email         String         @unique
+  passwordHash  String
+  role          Role           @default(USER)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  sessions      Session[]
+  conversations Conversation[]
+  generations   Generation[]
+  usage         DailyUsage[]
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Conversation {
+  id          String       @id @default(cuid())
+  title       String       @default("新对话")
+  model       String       @default("auto")
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  userId      String
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages    Message[]
+  generations Generation[]
+
+  @@index([userId, updatedAt])
+}
+
+model Message {
+  id                  String       @id @default(cuid())
+  sequence            BigInt       @unique @default(autoincrement())
+  role                MessageRole
+  content             String       @db.Text
+  createdAt           DateTime     @default(now())
+  conversationId      String
+  conversation        Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  userGeneration      Generation?  @relation("UserMessage")
+  assistantGeneration Generation?  @relation("AssistantMessage")
+
+  @@index([conversationId, sequence])
+}
+
+model Generation {
+  id             String           @id @default(cuid())
+  queueSequence  BigInt           @unique @default(autoincrement())
+  status         GenerationStatus @default(QUEUED)
+  model          String
+  idempotencyKey String
+  error          String?
+  queuedAt       DateTime         @default(now())
+  startedAt      DateTime?
+  cancelRequestedAt DateTime?
+  finishedAt     DateTime?
+  userId         String
+  conversationId String
+  userMessageId  String           @unique
+  assistantId    String           @unique
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conversation   Conversation     @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  userMessage    Message          @relation("UserMessage", fields: [userMessageId], references: [id], onDelete: Cascade)
+  assistant      Message          @relation("AssistantMessage", fields: [assistantId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, idempotencyKey])
+  @@index([userId, status])
+  @@index([status, queuedAt])
+}
+
+model OutboxEvent {
+  id           String    @id @default(cuid())
+  sequence     BigInt    @unique @default(autoincrement())
+  generationId String    @unique
+  createdAt    DateTime  @default(now())
+  dispatchedAt DateTime?
+
+  @@index([dispatchedAt, sequence])
+}
+
+model DailyUsage {
+  id      String @id @default(cuid())
+  dateKey String
+  count   Int    @default(0)
+  userId  String
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, dateKey])
+}
+
+model ModelOption {
+  id        String   @id @default(cuid())
+  modelId   String   @unique
+  enabled   Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model AppSetting {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  value     String
+  updatedAt DateTime @updatedAt
+}
+
+model AdminAudit {
+  id        String   @id @default(cuid())
+  actorId   String
+  action    String
+  targetId  String?
+  detail    Json?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}

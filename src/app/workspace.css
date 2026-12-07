@@ -1,0 +1,44 @@
+.app-shell { height: 100dvh; min-height: 0; overflow: hidden; }
+.workspace { min-width: 0; min-height: 0; }
+.topbar, .composer-wrap { flex-shrink: 0; }
+.chat-stage { min-height: 0; overscroll-behavior: contain; }
+.workspace .message-copy, .workspace .user-message-card { overflow-wrap: anywhere; }
+.speaker-line small { color: var(--muted-dark); font-size: 11px; }
+.profile-info, .breadcrumb, .conversation-button { min-width: 0; }
+.breadcrumb { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.prompt-card span:first-child { flex: 1; }
+.model-control select { font-size: 13px; }
+.message-copy, .user-message-card, .composer textarea { font-size: 15px; }
+.composer textarea { resize: none; }
+.prompt-card, .conversation-name, .new-chat-button { font-size: 13px; }
+.composer-footnote, .welcome-caption { color: #637168; font-size: 11px; }
+.response-status, .admin-help, .admin-notice { margin: 8px 0; color: var(--muted-dark); font-size: 13px; }
+.other-job { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; font-size: 13px; }
+.workspace button:disabled, .sidebar button:disabled { opacity: .6; cursor: not-allowed; }
+.inline-error { gap: 8px; }
+.inline-error > span { flex: 1; }
+.inline-error button { min-width: 32px; }
+.row-options { flex: none; margin: 0 3px; }
+.row-options summary { display: grid; place-items: center; padding: 5px 3px; cursor: pointer; color: var(--muted-dark); list-style: none; }
+.row-options summary::-webkit-details-marker { display: none; }
+.row-options[open] .row-menu { z-index: 15; }
+.row-options summary:focus-visible { outline: 2px solid var(--green); }
+.rename-form { display: flex; align-items: center; }
+.rename-form input { flex: 1; min-width: 0; }
+.task-dot { width: .45rem; height: .45rem; border-radius: 50%; background: var(--green); }
+.older-messages { display: block; margin: 0 auto 20px; }
+.settings-form { display: grid; gap: 10px; }
+.settings-form label { display: flex; align-items: baseline; gap: 12px; font-size: 14px; }
+.settings-form small { color: var(--muted-dark); }
+dialog.admin-modal { padding: 0; color: var(--ink); }
+dialog.admin-modal::backdrop { background: #17251d80; }
+.admin-body .admin-notice { min-height: 1.5em; }
+@media (max-width: 700px) {
+  .composer textarea, .auth-form input { font-size: 16px; }
+  .welcome-panel { padding: 12px 0; }
+  .welcome-caption { line-height: 1.6; }
+  .row-options summary { padding: 9px 7px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}

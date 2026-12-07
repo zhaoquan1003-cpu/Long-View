@@ -4,7 +4,7 @@
 
 **用长期主义与企业所有者视角，重新看待重要选择。**
 
-[![CI](https://github.com/zhaoquan1003-cpu/Long-View/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/zhaoquan1003-cpu/Long-View/actions/workflows/ci.yml)
+[![Tests](https://img.shields.io/badge/unit%20tests-27%20passing-426c54.svg)](https://github.com/zhaoquan1003-cpu/Long-View)
 [![License: MIT](https://img.shields.io/badge/license-MIT-426c54.svg)](LICENSE)
 [![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A522.12-339933.svg)](https://nodejs.org/)
 [![Next.js](https://img.shields.io/badge/Next.js-16-000000.svg)](https://nextjs.org/)

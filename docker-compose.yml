@@ -1,0 +1,85 @@
+name: buffett-perspective
+
+x-server: &server
+  image: buffett-perspective:local
+  pull_policy: never
+
+x-database: &database
+  DATABASE_URL: "postgresql://buffett:${DB_PASSWORD:?Run npm run setup:env first}@postgres:5432/buffett"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: buffett
+      POSTGRES_DB: buffett
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Run npm run setup:env first}
+    ports:
+      - "127.0.0.1:${PG_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U buffett -d buffett"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  db-init:
+    <<: *server
+    build: .
+    environment:
+      <<: *database
+      DEFAULT_MODEL: ${DEFAULT_MODEL:-auto}
+      AVAILABLE_MODELS: ${AVAILABLE_MODELS:-auto,gpt-6-2,gpt-6}
+      DAILY_MESSAGE_LIMIT: ${DAILY_MESSAGE_LIMIT:-20}
+    command: ["sh", "-ec", "npm run db:deploy && npm run db:seed"]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  web:
+    <<: *server
+    environment:
+      <<: *database
+      REDIS_URL: redis://redis:6379
+      AUTH_SECRET: ${AUTH_SECRET:?Run npm run setup:env first}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      COOKIE_SECURE: "false"
+      DEFAULT_MODEL: ${DEFAULT_MODEL:-auto}
+      QUEUE_TTL_MINUTES: ${QUEUE_TTL_MINUTES:-15}
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3000}:3000"
+    depends_on:
+      db-init: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  worker:
+    <<: *server
+    command: ["npm", "run", "worker"]
+    restart: on-failure
+    environment:
+      <<: *database
+      REDIS_URL: redis://redis:6379
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.heimaox.top/v1}
+      OPENAI_API_MODE: ${OPENAI_API_MODE:-chat_completions}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      QUEUE_TTL_MINUTES: ${QUEUE_TTL_MINUTES:-15}
+    depends_on:
+      db-init: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+volumes:
+  postgres_data:
+  redis_data:
