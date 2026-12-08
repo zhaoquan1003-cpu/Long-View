@@ -269,7 +269,7 @@ function ValuationChart({ metric, points, summary, coverage, name }: { metric: M
       <div className="valuation-selected" role="status" aria-live="polite" aria-atomic="true"><span>{point.date}</span><span>收盘 <b>{format(point.close)}</b> 元</span><span>{label} <b>{format(currentMultiple)}</b>{positive(currentMultiple) ? `× · ${isEstimated ? "财报重建" : "原始观测"}` : " · 无有效估值"}</span></div>
       <div className="valuation-card-foot" id={`${id}-caption`}>
         <p>有效 {label} 区间：{coverageText(coverage)}{summary ? `；原始观测 ${summary.observedCount}、财报重建 ${summary.estimatedCount} 个样本。` : "。有效样本不足，暂不计算估值通道。"}</p>
-        {summary && <p>均值 {format(summary.mean)}× · 标准差 {format(summary.standardDeviation)}×{summary.currentDate ? ` · 最新估值日期 ${summary.currentDate}` : " · 最新月份估值不可用"}。历史排名表示有多少有效样本不高于最新估值；胖瘦按均值 ±σ 分档。</p>}
+        {summary && <p>均值 {format(summary.mean)}× · 标准差 {format(summary.standardDeviation)}×{summary.currentDate ? ` · 最新估值日期 ${summary.currentDate}` : " · 最新月份估值不可用"}。历史分位采用并列样本中秩；最低、最高样本分别为 0%、100%。胖瘦按均值 ±σ 分档。</p>}
         {constant && <p>本区间估值没有明显变化，通道线重合。</p>}
         {hasOmitted && <p>均值减标准差后非正的下轨不具备正估值意义，已省略。</p>}
       </div>
