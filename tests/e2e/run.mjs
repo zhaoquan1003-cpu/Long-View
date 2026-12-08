@@ -278,7 +278,9 @@ async function suite(site, model) {
     await valuationPage.getByLabel('密码', { exact: true }).fill(pass);
     await valuationPage.getByRole('button', { name: '登录', exact: true }).click();
     await valuationPage.waitForURL('**/chat');
+    const aShareAppReady = valuationPage.waitForResponse((response) => response.url().endsWith('/api/models'));
     await valuationPage.goto(`${baseUrl}/analysis`, { waitUntil: 'domcontentloaded' });
+    await aShareAppReady;
     const aShareSearch = valuationPage.waitForResponse((response) => response.url().includes('/api/stocks/search?'));
     await valuationPage.getByLabel('股票名称或代码').fill('格力电器');
     await aShareSearch;
@@ -324,7 +326,9 @@ async function suite(site, model) {
     await unavailablePage.getByLabel('密码', { exact: true }).fill(pass);
     await unavailablePage.getByRole('button', { name: '登录', exact: true }).click();
     await unavailablePage.waitForURL('**/chat');
+    const hkAppReady = unavailablePage.waitForResponse((response) => response.url().endsWith('/api/models'));
     await unavailablePage.goto(`${baseUrl}/analysis`, { waitUntil: 'domcontentloaded' });
+    await hkAppReady;
     const hkSearch = unavailablePage.waitForResponse((response) => response.url().includes('/api/stocks/search?'));
     await unavailablePage.getByLabel('股票名称或代码').fill('腾讯控股');
     await hkSearch;

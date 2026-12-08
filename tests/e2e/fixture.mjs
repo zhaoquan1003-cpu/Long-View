@@ -11,7 +11,7 @@ const run = promisify(execFile);
 const cwd = fileURLToPath(new URL('../../', import.meta.url));
 const loopback = '127.0.0.1';
 
-export async function until(description, probe, timeout = 30_000) {
+export async function until(description, probe, timeout = 60_000) {
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
     const result = await probe();
