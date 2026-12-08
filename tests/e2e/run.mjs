@@ -223,6 +223,121 @@ async function suite(site, model) {
     assert.match(await adminPage.getByLabel('临时密码').inputValue(), /^Lv-/);
     await adminPage.getByRole('button', { name: '关闭管理后台' }).click();
     console.log('PASS Playwright admin user directory and search');
+
+    // The historical valuation chart is fetched separately from LLM analysis and is
+    // verified against a deterministic response, including error recovery and mobile width.
+    const valuationPage = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const valuationErrors = [];
+    valuationPage.on('pageerror', (error) => valuationErrors.push(error.message));
+    let valuationRequests = 0;
+    let analyzeRequests = 0;
+    const valuationPoints = Array.from({ length: 36 }, (_, index) => {
+      const time = new Date(Date.UTC(2024, index + 1, 0));
+      const date = time.toISOString().slice(0, 10);
+      const estimate = index % 3 === 0;
+      return {
+        date, close: 42,
+        pe: 21, pb: 3,
+        peReference: { mean: 40, lower1: 32, upper1: 48, lower2: 24, upper2: 56 },
+        pbReference: { mean: 42, lower1: 30.8, upper1: 53.2, lower2: 19.6, upper2: 64.4 },
+        peEstimated: estimate, pbEstimated: estimate,
+      };
+    }).filter((_, index) => index !== 13); // A missing month should split the strokes.
+    const valuationCoverage = { start: valuationPoints[0].date, end: valuationPoints.at(-1).date, months: valuationPoints.length };
+    const valuationSummary = (mean, standardDeviation, current, lower1, upper1, lower2, upper2) => ({
+      mean, standardDeviation, lower1, upper1, lower2, upper2, current,
+      currentDate: valuationPoints.at(-1).date, percentile: 68, count: 36,
+      observedCount: 23, estimatedCount: 12, coverage: valuationCoverage,
+    });
+    const valuationFixture = {
+      market: 'A', code: '000651', name: '格力电器', available: true, windowYears: 20,
+      requestedCoverage: { start: '2006-12-08', end: '2026-12-08' }, asOf: '2026-12-08',
+      priceCoverage: valuationCoverage, peCoverage: valuationCoverage, pbCoverage: valuationCoverage,
+      points: valuationPoints,
+      pe: valuationSummary(20, 4, 21, 16, 24, 12, 28),
+      pb: valuationSummary(3, 1.1, 3, 1.9, 4.1, 0.8, 5.2),
+      sources: ['E2E 模拟月线与历史财报'], warnings: [], caveat: '图表仅用于历史估值对照。',
+    };
+    await valuationPage.route('**/api/stocks/search**', (route) => route.fulfill({ json: { results: [{ market: 'A', code: '000651', name: '格力电器', exchange: '深交所', tencentSymbol: 'sz000651' }] } }));
+    await valuationPage.route('**/api/stocks/quote**', (route) => route.fulfill({ json: { snapshot: {
+      stock: { market: 'A', code: '000651', name: '格力电器', exchange: '深交所', tencentSymbol: 'sz000651' },
+      quote: { market: 'A', code: '000651', name: '格力电器', currency: 'CNY', price: 42, changePercent: 0, marketCap: 0, marketCapUnit: '亿元', pe: 21, pb: 3, high52: 44, low52: 31, quoteTime: '20261208150000' },
+      fundamentals: null, sources: ['模拟行情'],
+    } } }));
+    await valuationPage.route('**/api/stocks/valuation-history**', (route) => {
+      valuationRequests += 1;
+      if (valuationRequests === 1) return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: '模拟历史数据超时' }) });
+      return route.fulfill({ json: valuationFixture });
+    });
+    await valuationPage.route('**/api/stocks/analyze', (route) => {
+      analyzeRequests += 1;
+      return route.fulfill({ status: 500, json: { error: '估值页面不应启动模型分析' } });
+    });
+    await valuationPage.goto(`${baseUrl}/login`, { waitUntil: 'domcontentloaded' });
+    await valuationPage.getByLabel('邮箱地址').fill('browser@qa.example');
+    await valuationPage.getByLabel('密码', { exact: true }).fill(pass);
+    await valuationPage.getByRole('button', { name: '登录', exact: true }).click();
+    await valuationPage.waitForURL('**/chat');
+    await valuationPage.goto(`${baseUrl}/analysis`, { waitUntil: 'domcontentloaded' });
+    const aShareSearch = valuationPage.waitForResponse((response) => response.url().includes('/api/stocks/search?'));
+    await valuationPage.getByLabel('股票名称或代码').fill('格力电器');
+    await aShareSearch;
+    const aShareOption = valuationPage.getByRole('listbox', { name: '股票搜索结果' }).getByRole('button', { name: /格力电器/ });
+    await expect(aShareOption).toBeVisible();
+    await aShareOption.click();
+    await expect(valuationPage.getByText('模拟历史数据超时')).toBeVisible();
+    await valuationPage.getByRole('button', { name: '重新加载' }).click();
+    await expect(valuationPage.getByTestId('valuation-pe')).toBeVisible();
+    await expect(valuationPage.getByTestId('valuation-pb')).toBeVisible();
+    await expect(valuationPage.getByText('原始观测 23、财报重建 12 个样本。', { exact: false }).first()).toBeVisible();
+    await expect(valuationPage.getByText('最新月份估值不可用')).toHaveCount(0);
+    const pePlot = valuationPage.locator('[data-testid="valuation-pe"] [role="slider"]');
+    await pePlot.focus();
+    await pePlot.press('ArrowLeft');
+    await expect(valuationPage.locator('[data-testid="valuation-pe"] .valuation-tooltip strong')).toContainText('2026-11');
+    const closePath = await valuationPage.locator('[data-testid="valuation-pe"] [data-channel="close"]').getAttribute('d');
+    assert.equal((closePath.match(/M/g) ?? []).length, 2, 'the close series should break at the missing month');
+    const noHorizontalOverflow = await valuationPage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+    assert.equal(noHorizontalOverflow, true, 'valuation charts must fit a 390px viewport');
+    assert.equal(valuationRequests, 2);
+    assert.equal(analyzeRequests, 0, 'loading valuation history must not invoke the LLM analysis endpoint');
+    assert.deepEqual(valuationErrors, []);
+    console.log('PASS Playwright PE/PB charts, missing-month breaks, retry, keyboard interaction, 390px fit and no AI quota calls');
+
+    const unavailablePage = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const unavailableErrors = [];
+    unavailablePage.on('pageerror', (error) => unavailableErrors.push(error.message));
+    await unavailablePage.route('**/api/stocks/search**', (route) => route.fulfill({ json: { results: [{ market: 'HK', code: '00700', name: '腾讯控股', exchange: '港交所', tencentSymbol: 'hk00700' }] } }));
+    await unavailablePage.route('**/api/stocks/quote**', (route) => route.fulfill({ json: { snapshot: {
+      stock: { market: 'HK', code: '00700', name: '腾讯控股', exchange: '港交所', tencentSymbol: 'hk00700' },
+      quote: { market: 'HK', code: '00700', name: '腾讯控股', currency: 'HKD', price: 500, changePercent: 0, marketCap: 0, marketCapUnit: '亿港元', pe: 20, pb: 3, high52: 550, low52: 300, quoteTime: '20261208150000' },
+      fundamentals: null, sources: ['模拟行情'],
+    } } }));
+    await unavailablePage.route('**/api/stocks/valuation-history**', (route) => route.fulfill({ json: {
+      market: 'HK', code: '00700', name: '腾讯控股', available: false, windowYears: 20,
+      requestedCoverage: { start: '2006-12-08', end: '2026-12-08' }, asOf: '2026-12-08',
+      priceCoverage: null, peCoverage: null, pbCoverage: null, points: [], pe: null, pb: null,
+      sources: [], warnings: ['该市场暂无此类历史财务数据源。'], caveat: '仅支持 A 股。',
+    } }));
+    await unavailablePage.goto(`${baseUrl}/login`, { waitUntil: 'domcontentloaded' });
+    await unavailablePage.getByLabel('邮箱地址').fill('browser@qa.example');
+    await unavailablePage.getByLabel('密码', { exact: true }).fill(pass);
+    await unavailablePage.getByRole('button', { name: '登录', exact: true }).click();
+    await unavailablePage.waitForURL('**/chat');
+    await unavailablePage.goto(`${baseUrl}/analysis`, { waitUntil: 'domcontentloaded' });
+    const hkSearch = unavailablePage.waitForResponse((response) => response.url().includes('/api/stocks/search?'));
+    await unavailablePage.getByLabel('股票名称或代码').fill('腾讯控股');
+    await hkSearch;
+    const hkOption = unavailablePage.getByRole('listbox', { name: '股票搜索结果' }).getByRole('button', { name: /腾讯控股/ });
+    await expect(hkOption).toBeVisible();
+    await hkOption.click();
+    const unavailableMessage = unavailablePage.getByText('该市场暂未接入历史估值通道');
+    await expect(unavailableMessage).toBeVisible();
+    await expect(unavailablePage.getByTestId('valuation-pe')).toHaveCount(0);
+    assert.equal(await unavailablePage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+    assert.deepEqual(unavailableErrors, []);
+    await unavailablePage.close();
+    await valuationPage.close();
   } finally { await browser.close(); }
 
   const beforeRecovery = await usage(sixth);

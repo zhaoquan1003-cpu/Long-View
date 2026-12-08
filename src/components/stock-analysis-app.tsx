@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, ChevronDown, Download, LineChart, LoaderCircle, Search, Sparkles, X } from "lucide-react";
 import { MarkdownReport, parseScoreRows, parseVerdict } from "./markdown-report";
+import { ValuationCharts } from "./valuation-charts";
 
 type Account = { id: string; email: string; role: "ADMIN" | "USER" };
 type Market = "A" | "HK" | "US";
@@ -328,6 +329,8 @@ export function StockAnalysisApp({ user }: { user: Account }) {
           {quoteError && <div className="analysis-inline-error" role="alert">{quoteError}</div>}
           {snapshot && <QuoteCard snapshot={snapshot} />}
         </section>
+
+        {stock && <ValuationCharts key={`${stock.market}:${stock.code}:${stock.tencentSymbol}`} stock={stock} />}
 
         <section className="analysis-section">
           <div className="analysis-section-head">
