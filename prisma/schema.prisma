@@ -38,6 +38,7 @@ model User {
   conversations     Conversation[]
   generations       Generation[]
   usage             DailyUsage[]
+  temporaryReportDocuments TemporaryReportDocument[]
 }
 
 model Session {
@@ -64,8 +65,46 @@ model Conversation {
   user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   messages    Message[]
   generations Generation[]
+  temporaryReportDocuments TemporaryReportDocument[]
 
   @@index([userId, updatedAt])
+}
+
+model AnnualReportDocument {
+  id               String   @id
+  stockCode        String
+  companyName      String
+  year             Int
+  announcementDate String
+  title            String
+  sourceUrl        String   @db.Text
+  pages            Json
+  pageCount        Int      @default(0)
+  textPageCount    Int      @default(0)
+  textCoverage     Float    @default(0)
+  status           String
+  error            String?
+  sourceVersion    String
+  updatedAt        DateTime @updatedAt
+
+  @@index([stockCode, year])
+}
+
+model TemporaryReportDocument {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  ownerId   String
+  conversationId String?
+  conversation Conversation? @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  owner     User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  pages     Json
+  pageCount Int
+  textPageCount Int
+  textCoverage Float
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([expiresAt])
 }
 
 model Message {

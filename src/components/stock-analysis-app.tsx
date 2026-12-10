@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Check, ChevronDown, Download, LineChart, LoaderCircle, Search, Sparkles, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, ChevronDown, Download, FileText, LineChart, LoaderCircle, Search, Sparkles, X } from "lucide-react";
 import { MarkdownReport, parseScoreRows, parseVerdict } from "./markdown-report";
 import { ValuationCharts } from "./valuation-charts";
 
@@ -275,6 +275,7 @@ export function StockAnalysisApp({ user }: { user: Account }) {
           <span className="brand-word">长见 LONG VIEW<small>股票分析</small></span>
         </a>
         <div className="analysis-nav-actions">
+          <a className="analysis-back" href="/financial-reports"><FileText size={14} />财报排雷</a>
           <a className="analysis-back" href="/chat"><ArrowLeft size={15} />返回对话</a>
           <span className="analysis-user">{user.email}</span>
         </div>

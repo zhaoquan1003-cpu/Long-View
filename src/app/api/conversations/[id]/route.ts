@@ -43,6 +43,7 @@ export async function DELETE(_request: Request, { params }: RouteContext) {
     if (!owned.length) return "missing";
     const active = await tx.generation.findFirst({ where: { conversationId: id, status: { in: ["QUEUED", "RUNNING"] } }, select: { id: true } });
     if (active) return "active";
+    await tx.temporaryReportDocument.deleteMany({ where: { conversationId: id, ownerId: user.id } });
     await tx.conversation.delete({ where: { id } });
     return "deleted";
   });

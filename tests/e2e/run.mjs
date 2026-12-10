@@ -23,6 +23,18 @@ async function suite(site, model) {
   };
   const admin = await register(adminEmail);
   assert.equal(admin.role, 'ADMIN');
+  const oversizedReportForm = new FormData();
+  oversizedReportForm.append('stock', JSON.stringify({ market: 'A', code: '600519', name: '贵州茅台', tencentSymbol: 'sh600519' }));
+  oversizedReportForm.append('model', 'test-text');
+  oversizedReportForm.append('sectorType', 'general');
+  oversizedReportForm.append('reports', JSON.stringify([{ year: 2024, title: '2024年年度报告', source: 'upload', uploadIndex: 0 }]));
+  oversizedReportForm.append('files[]', new Blob([Buffer.alloc(20 * 1024 * 1024 + 1)], { type: 'application/pdf' }), 'oversized.pdf');
+  const oversizedReportResponse = await fetch(`${baseUrl}/api/financial-reports/analyze`, {
+    method: 'POST', headers: { cookie: admin.cookie }, body: oversizedReportForm, signal: AbortSignal.timeout(30_000),
+  });
+  assert.equal(oversizedReportResponse.status, 422);
+  assert.match((await oversizedReportResponse.json()).error, /不超过 20 MB/);
+  console.log('PASS server-side multipart request accepts and enforces the 20 MB PDF limit');
   const people = await Promise.all(Array.from({ length: 8 }, (_, index) => register(`tester-${index}@qa.example`)));
   for (const person of people) {
     assert.equal(person.role, 'USER');
@@ -342,6 +354,75 @@ async function suite(site, model) {
     assert.deepEqual(unavailableErrors, []);
     await unavailablePage.close();
     await valuationPage.close();
+
+    const financialPage = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const financialErrors = [];
+    financialPage.on('pageerror', (error) => financialErrors.push(error.message));
+    let historyRequests = 0;
+    let analysisRequests = 0;
+    financialPage.route('**/api/stocks/search**', (route) => route.fulfill({ json: { results: [
+      { market: 'A', code: '600519', name: '贵州茅台', exchange: '上交所', tencentSymbol: 'sh600519' },
+    ] } }));
+    financialPage.route('**/api/stocks/quote**', (route) => route.fulfill({ json: { snapshot: {
+      stock: { market: 'A', code: '600519', name: '贵州茅台', exchange: '上交所', tencentSymbol: 'sh600519' },
+      quote: { market: 'A', code: '600519', name: '贵州茅台', currency: 'CNY', price: 1500, changePercent: 0, marketCap: 100000, marketCapUnit: '亿元', pe: 25, pb: 8, high52: 1800, low52: 1300, quoteTime: '20261208150000' },
+      fundamentals: null, sources: ['模拟行情'],
+    } } }));
+    financialPage.route('**/api/financial-reports/annual**', (route) => route.fulfill({ json: { reports: [
+      { year: 2024, announcementId: '1222993920', announcementDate: '2025-04-03', title: '贵州茅台2024年年度报告', sourceUrl: 'https://static.cninfo.com.cn/finalpage/2025-04-03/1222993920.PDF', status: 'cached' },
+      { year: 2023, announcementId: '1219506510', announcementDate: '2024-04-03', title: '贵州茅台2023年年度报告', sourceUrl: 'https://static.cninfo.com.cn/finalpage/2024-04-03/1219506510.PDF', status: 'available' },
+      { year: 2022, announcementId: '1216281757', announcementDate: '2023-03-31', title: '贵州茅台2022年年度报告', sourceUrl: 'https://static.cninfo.com.cn/finalpage/2023-03-31/1216281757.PDF', status: 'available' },
+    ] } }));
+    financialPage.route('**/api/financial-reports/history', (route) => {
+      historyRequests += 1;
+      const conversations = historyRequests > 1 ? [{ id: 'financial-conversation', title: '财报排雷 · 贵州茅台（600519）', createdAt: '2026-12-10T00:00:00.000Z', updatedAt: '2026-12-10T00:00:00.000Z' }] : [];
+      return route.fulfill({ json: { conversations } });
+    });
+    financialPage.route('**/api/financial-reports/analyze', async (route) => {
+      analysisRequests += 1;
+      const body = route.request().postDataBuffer()?.toString('latin1') ?? '';
+      assert.match(body, /sectorType/);
+      assert.match(body, /600519/);
+      assert.match(body, /2024/);
+      return route.fulfill({ status: 202, json: { generationId: 'financial-generation', conversationId: 'financial-conversation', status: 'QUEUED', position: 1 } });
+    });
+    financialPage.route('**/api/generations/financial-generation/events', (route) => route.fulfill({
+      status: 200,
+      headers: { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache' },
+      body: [
+        { type: 'queued', generationId: 'financial-generation', position: 1 },
+        { type: 'started', generationId: 'financial-generation' },
+        { type: 'snapshot', generationId: 'financial-generation', content: '# 财报分析报告\n\n已引用年度和页码。' },
+        { type: 'completed', generationId: 'financial-generation' },
+      ].map((event) => `data: ${JSON.stringify(event)}\n\n`).join(''),
+    }));
+    await financialPage.goto(`${baseUrl}/login`, { waitUntil: 'domcontentloaded' });
+    await financialPage.getByLabel('邮箱地址').fill('browser@qa.example');
+    await financialPage.getByLabel('密码', { exact: true }).fill(pass);
+    await financialPage.getByRole('button', { name: '登录', exact: true }).click();
+    await financialPage.waitForURL('**/chat');
+    await financialPage.goto(`${baseUrl}/financial-reports`, { waitUntil: 'domcontentloaded' });
+    const financialSearch = financialPage.waitForResponse((response) => response.url().includes('/api/stocks/search?'));
+    await financialPage.getByLabel('A股公司名称或代码').fill('贵州茅台');
+    await financialSearch;
+    await financialPage.getByRole('listbox', { name: 'A股搜索结果' }).getByRole('button', { name: /贵州茅台/ }).click();
+    await expect(financialPage.getByText('选择年报范围')).toBeVisible();
+    await expect(financialPage.getByText('已缓存')).toBeVisible();
+    await expect(financialPage.getByRole('combobox', { name: '企业行业口径' })).toHaveValue('general');
+    const oversized = await financialPage.locator('input[aria-label="上传 2024 年年报 PDF"]').elementHandle();
+    await oversized.setInputFiles({ name: 'wrong-large.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(20 * 1024 * 1024 + 1) });
+    await expect(financialPage.getByText(/wrong-large\.pdf 超过单份 20 MB 限制/).first()).toBeVisible();
+    const replacement = await financialPage.locator('input[aria-label="上传 2024 年年报 PDF"]').elementHandle();
+    await replacement.setInputFiles({ name: '600519-2024.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 mock') });
+    await financialPage.getByRole('button', { name: '开始财报排雷' }).click();
+    await expect(financialPage.getByText('已完成', { exact: true })).toBeVisible();
+    await expect(financialPage.getByRole('heading', { name: '财报分析报告' })).toBeVisible();
+    await expect(financialPage.getByText(/打开分析记录/)).toBeVisible();
+    assert.equal(analysisRequests, 1);
+    assert.equal(await financialPage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+    assert.deepEqual(financialErrors, []);
+    console.log('PASS Playwright financial report selection, sector, upload size validation, queued report, history and mobile layout');
+    await financialPage.close();
   } finally { await browser.close(); }
 
   const beforeRecovery = await usage(sixth);

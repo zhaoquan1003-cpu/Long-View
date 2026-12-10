@@ -47,6 +47,10 @@ services:
       DEFAULT_MODEL: ${DEFAULT_MODEL:-auto}
       AVAILABLE_MODELS: ${AVAILABLE_MODELS:-auto,gpt-6-2,gpt-6}
       DAILY_MESSAGE_LIMIT: ${DAILY_MESSAGE_LIMIT:-20}
+      DB_PASSWORD: ${DB_PASSWORD:?Run npm run setup:env first}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.heimaox.top/v1}
+      OPENAI_API_MODE: ${OPENAI_API_MODE:-chat_completions}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
     command: ["sh", "-ec", "npm run db:deploy && npm run db:seed"]
     depends_on:
       postgres: { condition: service_healthy }
@@ -59,11 +63,12 @@ services:
       REDIS_URL: redis://redis:6379
       AUTH_SECRET: ${AUTH_SECRET:?Run npm run setup:env first}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
-      COOKIE_SECURE: "false"
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
       DEFAULT_MODEL: ${DEFAULT_MODEL:-auto}
       QUEUE_TTL_MINUTES: ${QUEUE_TTL_MINUTES:-15}
+      FINANCIAL_REPORT_TIMEOUT_SECONDS: ${FINANCIAL_REPORT_TIMEOUT_SECONDS:-1200}
     ports:
-      - "127.0.0.1:${WEB_PORT:-3000}:3000"
+      - "${WEB_BIND_ADDRESS:-127.0.0.1}:${WEB_PORT:-3000}:3000"
     depends_on:
       db-init: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
@@ -79,6 +84,7 @@ services:
       OPENAI_API_MODE: ${OPENAI_API_MODE:-chat_completions}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       QUEUE_TTL_MINUTES: ${QUEUE_TTL_MINUTES:-15}
+      FINANCIAL_REPORT_TIMEOUT_SECONDS: ${FINANCIAL_REPORT_TIMEOUT_SECONDS:-1200}
     depends_on:
       db-init: { condition: service_completed_successfully }
       redis: { condition: service_healthy }

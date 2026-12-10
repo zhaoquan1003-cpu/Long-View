@@ -9,6 +9,7 @@ coverage/
 test-results/
 playwright-report/
 .local/
+tmp/pdfs/
 prisma/*.db
 prisma/*.db-journal
 tsconfig.tsbuildinfo

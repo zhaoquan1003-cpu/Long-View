@@ -2,7 +2,9 @@
   "name": "changjian-long-view",
   "version": "0.1.0",
   "private": true,
-  "engines": { "node": ">=22.12.0" },
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "scripts": {
     "dev": "next dev --webpack",
     "build": "next build --webpack",
@@ -26,6 +28,7 @@
     "ioredis": "^5.8.0",
     "lucide-react": "^0.468.0",
     "next": "^16.5.0",
+    "pdfjs-dist": "^5.7.284",
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
     "zod": "^4.1.12"
@@ -41,6 +44,8 @@
     "vitest": "^4.0.8"
   },
   "overrides": {
-    "@prisma/config": { "effect": "3.22.4" }
+    "@prisma/config": {
+      "effect": "3.22.4"
+    }
   }
 }

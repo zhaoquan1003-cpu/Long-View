@@ -4,6 +4,27 @@ import { prisma } from "@/lib/prisma";
 import { dispatchOutbox, GLOBAL_CONCURRENCY, restoreWaiting, type GenerationJob } from "@/lib/queue";
 import { QUEUE_NAME, workerConnection } from "@/lib/redis";
 import { generate, retireStaleRequests } from "./generate";
+import { clearTemporaryFinancialReports } from "@/lib/temporary-report-documents";
+
+let lastTerminalReportCleanup = 0;
+
+async function cleanTerminalReportUploads() {
+  if (Date.now() - lastTerminalReportCleanup < 60_000) return;
+  lastTerminalReportCleanup = Date.now();
+  const conversations = await prisma.conversation.findMany({
+    where: {
+      kind: "financial-report",
+      temporaryReportDocuments: { some: { expiresAt: { gt: new Date() } } },
+      generations: {
+        none: { status: { in: ["QUEUED", "RUNNING"] } },
+        some: { status: { in: ["COMPLETED", "FAILED", "CANCELLED", "EXPIRED", "QUOTA_EXCEEDED"] } },
+      },
+    },
+    select: { id: true, userId: true },
+    take: 100,
+  });
+  await Promise.all(conversations.map((conversation) => clearTemporaryFinancialReports(conversation.id, conversation.userId)));
+}
 
 async function main() {
   const connection = workerConnection();
@@ -28,7 +49,12 @@ async function main() {
   let maintenance: Promise<void> | undefined;
   let dispatch: Promise<void> | undefined;
   const maintain = () => {
-    if (!maintenance) maintenance = Promise.all([expireWaiting(), retireStaleRequests()]).then(() => {}).catch(() => console.error("暂时无法检查过期任务。")).finally(() => { maintenance = undefined; });
+    if (!maintenance) maintenance = Promise.all([
+      expireWaiting(),
+      retireStaleRequests(),
+      prisma.temporaryReportDocument.deleteMany({ where: { expiresAt: { lte: new Date() } } }),
+      cleanTerminalReportUploads(),
+    ]).then(() => {}).catch(() => console.error("暂时无法检查过期任务。")).finally(() => { maintenance = undefined; });
   };
   const deliver = () => {
     if (dispatch || connection.status !== "ready") return;

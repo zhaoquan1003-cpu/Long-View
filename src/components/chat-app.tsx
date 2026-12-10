@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, Check, ChevronDown, CircleStop, Feather, Leaf, LineChart, LogOut, Menu, MessageCircle, MessageSquarePlus, MoreHorizontal, Send, Settings2, ShieldCheck, Sparkles, Trash2, X } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, CircleStop, Feather, FileText, Leaf, LineChart, LogOut, Menu, MessageCircle, MessageSquarePlus, MoreHorizontal, Send, Settings2, ShieldCheck, Sparkles, Trash2, X } from "lucide-react";
 import { AdminPanel } from "./admin-panel";
 import { type ChatMessage, type Conversation, type GenerationStatus, readableError, requestJson, useChatSession } from "./chat-session";
 
@@ -125,9 +125,8 @@ export function ChatApp({ initialUser: user, initialConversationId }: { initialU
       <button className="new-chat-button" disabled={!session.ready || session.submitting || !session.model} onClick={() => { setSidebarOpen(false); void session.startConversation(); }}>
         <MessageSquarePlus size={17} />开启新对话
       </button>
-      <a className="new-chat-button analysis-entry" href="/analysis">
-        <LineChart size={17} />股票分析
-      </a>
+      <a className="new-chat-button analysis-entry" href="/analysis"><LineChart size={17} />股票分析</a>
+      <a className="new-chat-button analysis-entry" href="/financial-reports"><FileText size={17} />财报排雷</a>
       <div className="sidebar-label">对话记录</div>
       <nav className="conversation-scroll">
         {session.conversations.map((item) => <ConversationRow key={item.id} item={item} selected={selectedId === item.id}
@@ -145,7 +144,7 @@ export function ChatApp({ initialUser: user, initialConversationId }: { initialU
     <section className="workspace" aria-label="聊天">
       <header className="topbar"><button className="mobile-menu" aria-label="打开侧栏" onClick={() => setSidebarOpen(true)}><Menu size={19} /></button>
         <div className="breadcrumb">思考空间 <span>/</span> <strong>{conversation?.title ?? "新对话"}</strong></div>
-        <div className="topbar-right"><a className="top-icon-button" href="/analysis" aria-label="股票分析" title="股票分析"><LineChart size={17} /></a>{user.role === "ADMIN" && <button className="top-icon-button" aria-label="管理后台" title="管理后台" onClick={() => setAdminOpen(true)}><Settings2 size={17} /></button>}</div>
+        <div className="topbar-right"><a className="top-icon-button" href="/analysis" aria-label="股票分析" title="股票分析"><LineChart size={17} /></a><a className="top-icon-button" href="/financial-reports" aria-label="财报排雷" title="财报排雷"><FileText size={17} /></a>{user.role === "ADMIN" && <button className="top-icon-button" aria-label="管理后台" title="管理后台" onClick={() => setAdminOpen(true)}><Settings2 size={17} /></button>}</div>
       </header>
       <div ref={stage} className={`chat-stage ${conversation?.messages.length ? "has-messages" : ""}`}
         onScroll={(event) => { const element = event.currentTarget; followEnd.current = element.scrollHeight - element.clientHeight - element.scrollTop < 96; }}>
