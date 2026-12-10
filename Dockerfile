@@ -15,7 +15,7 @@ RUN npm run db:generate && npm run build
 FROM runtime
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
 COPY --from=build --chown=node:node /app/.next ./.next
-COPY --from=build /app/node_modules ./node_modules
+COPY --from=build --chown=node:node /app/node_modules ./node_modules
 COPY --from=build /app/package.json /app/tsconfig.json /app/prisma.config.ts /app/next.config.ts ./
 COPY --from=build /app/prisma ./prisma
 COPY --from=build /app/src ./src
