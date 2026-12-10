@@ -1,6 +1,9 @@
 FROM node:22-bookworm-slim AS base
-RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates && apt-get clean
 WORKDIR /app
+
+FROM base AS runtime
+RUN sed -i 's#http://deb.debian.org/debian#http://mirrors.163.com/debian#g; s#http://deb.debian.org/debian-security#http://mirrors.163.com/debian-security#g; s#http://security.debian.org/debian-security#http://mirrors.163.com/debian-security#g' /etc/apt/sources.list.d/debian.sources /etc/apt/sources.list 2>/dev/null || true
+RUN apt-get update -o Acquire::Retries=2 && apt-get install -y --no-install-recommends openssl ca-certificates && apt-get clean
 
 FROM base AS build
 ENV NEXT_TELEMETRY_DISABLED=1
@@ -9,7 +12,7 @@ RUN npm ci --no-fund --no-audit
 COPY . .
 RUN npm run db:generate && npm run build
 
-FROM base
+FROM runtime
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
 COPY --from=build --chown=node:node /app/.next ./.next
 COPY --from=build /app/node_modules ./node_modules
